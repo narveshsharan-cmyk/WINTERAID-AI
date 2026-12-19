@@ -1,0 +1,197 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  WINTERAID AI - Serverless Humanitarian Winter Relief & Resource Intelligence Platform
+
+Globals:
+  Function:
+    Timeout: 15
+    MemorySize: 256
+    Runtime: nodejs20.x
+    Environment:
+      Variables:
+        STORAGE_MODE: aws
+        NEEDS_TABLE: !Ref NeedsTable
+        INVENTORY_TABLE: !Ref InventoryTable
+        STOCK_HISTORY_TABLE: !Ref StockHistoryTable
+        ALLOCATIONS_TABLE: !Ref AllocationsTable
+        DONATIONS_TABLE: !Ref DonationsTable
+        VOLUNTEERS_TABLE: !Ref VolunteersTable
+        DELIVERIES_TABLE: !Ref DeliveriesTable
+        REPORTS_BUCKET: !Ref ReportsBucket
+        BEDROCK_ENABLED: 'false'
+
+Resources:
+  WinterAidApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      StageName: prod
+      Cors:
+        AllowMethods: "'GET,POST,PUT,DELETE,OPTIONS'"
+        AllowHeaders: "'Content-Type,Authorization,X-User-Role'"
+        AllowOrigin: "'*'"
+
+  WinterAidApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../backend/
+      Handler: handlers/lambda.handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref NeedsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref InventoryTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref StockHistoryTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref AllocationsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref DonationsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref VolunteersTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref DeliveriesTable
+        - S3CrudPolicy:
+            BucketName: !Ref ReportsBucket
+      Events:
+        ApiProxy:
+          Type: Api
+          Properties:
+            RestApiId: !Ref WinterAidApi
+            Path: /{proxy+}
+            Method: ANY
+
+  WinterAidApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${WinterAidApiFunction}'
+      RetentionInDays: 14
+
+  # DynamoDB Tables
+  NeedsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: WinterAidNeeds
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: id
+          KeyType: HASH
+
+  InventoryTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: WinterAidInventory
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: id
+          KeyType: HASH
+
+  StockHistoryTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: WinterAidStockHistory
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: id
+          KeyType: HASH
+
+  AllocationsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: WinterAidAllocations
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: id
+          KeyType: HASH
+
+  DonationsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: WinterAidDonations
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: id
+          KeyType: HASH
+
+  VolunteersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: WinterAidVolunteers
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: id
+          KeyType: HASH
+
+  DeliveriesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: WinterAidDeliveries
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: id
+          KeyType: HASH
+
+  # S3 Bucket for Impact Reports & Exports
+  ReportsBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  # Amazon Cognito User Pool for Production RBAC
+  WinterAidUserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: winteraid-ai-users
+      AutoVerifiedAttributes:
+        - email
+      UsernameAttributes:
+        - email
+
+  WinterAidUserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: winteraid-ai-web
+      UserPoolId: !Ref WinterAidUserPool
+      GenerateSecret: false
+      ExplicitAuthFlows:
+        - ALLOW_USER_SRP_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+
+Outputs:
+  ApiEndpoint:
+    Description: Production API Gateway URL
+    Value: !Sub 'https://${WinterAidApi}.execute-api.${AWS::Region}.amazonaws.com/prod'
+  CognitoUserPoolId:
+    Description: Cognito User Pool ID
+    Value: !Ref WinterAidUserPool
+  CognitoClientId:
+    Description: Cognito App Client ID
+    Value: !Ref WinterAidUserPoolClient
+  ReportsBucketName:
+    Description: S3 Bucket for Impact Reports
+    Value: !Ref ReportsBucket
